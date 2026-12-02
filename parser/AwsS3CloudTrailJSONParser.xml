@@ -2,6 +2,7 @@
   Custom Event Attributes Required in FortiSIEM (Admin > Device Support > Event Attributes):
   1. requestId (Type: String) - Mapped from CloudTrail requestID / responseElements.requestId
   2. recipientAccountId (Type: String) - Mapped from CloudTrail recipientAccountId
+  3. readOnly (Type: String) - Mapped from CloudTrail readOnly
 -->
 <eventFormatRecognizer><![CDATA[AWS_S3_LOG_CLOUDTRAIL]]></eventFormatRecognizer>
 <patternDefinitions>
@@ -32,6 +33,7 @@
         <attrKeyMap attr="serviceName" key="eventSource"/>
         <attrKeyMap attr="actionName" key="eventType"/>
         <attrKeyMap attr="version" key="eventVersion"/>
+        <attrKeyMap attr="readOnly" key="readOnly"/>
         <attrKeyMap attr="requestId" key="responseElements.requestId"/>
         <attrKeyMap attr="requestId" key="requestID"/>
         <attrKeyMap attr="instanceArchitecture" key="requestParameters.architecture"/>
@@ -50,8 +52,17 @@
         <attrKeyMap attr="ec2InstanceId" key="requestParameters.instancesSet.item.0.instanceId"/>
         <attrKeyMap attr="ec2InstanceId" key="requestParameters.instancesSet.items.0.instanceId"/>
         <attrKeyMap attr="srcIpPort" key="requestParameters.ipPermissions.items[0].fromPort"/>
-        <attrKeyMap attr="ipProto" key="requestParameters.ipPermissions.items[0].ipProtocol"/>
+        <attrKeyMap attr="_ipProto" key="requestParameters.ipPermissions.items[0].ipProtocol"/>
         <attrKeyMap attr="destIpPort" key="requestParameters.ipPermissions.items[0].toPort"/>
+        <!-- Security Group CIDR & ModifySecurityGroupRules -->
+        <attrKeyMap attr="details" key="requestParameters.ipPermissions.items[0].ipRanges.items[0].cidrIp"/>
+        <attrKeyMap attr="details" key="requestParameters.ipPermissions.items[0].ipv6Ranges.items[0].cidrIpv6"/>
+        <attrKeyMap attr="groupID" key="requestParameters.ModifySecurityGroupRulesRequest.GroupId"/>
+        <attrKeyMap attr="srcIpPort" key="requestParameters.ModifySecurityGroupRulesRequest.SecurityGroupRule[0].SecurityGroupRule.FromPort"/>
+        <attrKeyMap attr="destIpPort" key="requestParameters.ModifySecurityGroupRulesRequest.SecurityGroupRule[0].SecurityGroupRule.ToPort"/>
+        <attrKeyMap attr="_ipProto" key="requestParameters.ModifySecurityGroupRulesRequest.SecurityGroupRule[0].SecurityGroupRule.IpProtocol"/>
+        <attrKeyMap attr="details" key="requestParameters.ModifySecurityGroupRulesRequest.SecurityGroupRule[0].SecurityGroupRule.CidrIpv4"/>
+        <attrKeyMap attr="details" key="requestParameters.ModifySecurityGroupRulesRequest.SecurityGroupRule[0].SecurityGroupRule.CidrIpv6"/>
         <attrKeyMap attr="kernelId" key="requestParameters.kernelId"/>
         <attrKeyMap attr="launchConfigName" key="requestParameters.launchConfigurationName"/>
         <attrKeyMap attr="loadBalancerName" key="requestParameters.loadBalancerName"/>
@@ -70,7 +81,7 @@
         <attrKeyMap attr="tlsCipher" key="tlsDetails.cipherSuite"/>
         <attrKeyMap attr="tlsVersion" key="tlsDetails.tlsVersion"/>
         <!-- Requested or affected resource information -->
-        <attrKeyMap attr="accountId" key="resources[0].accountId"/>
+        <attrKeyMap attr="targetAccountId" key="resources[0].accountId"/>
         <attrKeyMap attr="resourceType" key="resources[0].type"/>
         <attrKeyMap attr="resourceName" key="resources[0].ARN"/>
         <attrKeyMap attr="resourceType" key="resourceType"/>
@@ -104,6 +115,7 @@
         <!-- Response Elements -->
         <attrKeyMap attr="awsActionResult" key="responseElements._return"/>
         <attrKeyMap attr="_status" key="responseElements.ConsoleLogin"/>
+        <attrKeyMap attr="_dryRun" key="requestParameters.dryRun"/>
         <attrKeyMap attr="accessKeyId" key="responseElements.credentials.accessKeyId"/>
         <attrKeyMap attr="_roleId" key="responseElements.assumedRoleUser.arn"/>
         <attrKeyMap attr="ec2CurrentState" key="responseElements.instances.currentState.name"/>
@@ -333,16 +345,55 @@
 
     <!-- Determine if action was successful or not -->
     <choose>
-        <when test="exist errReason">
-            <setEventAttribute attr="status">failed</setEventAttribute>
-        </when>
         <when test="exist errorString">
+            <choose>
+                <when test="matches($errorString, 'DryRunOperation')">
+                    <setEventAttribute attr="status">dry-run</setEventAttribute>
+                </when>
+                <otherwise>
+                    <setEventAttribute attr="status">failed</setEventAttribute>
+                </otherwise>
+            </choose>
+        </when>
+        <when test="exist errReason">
             <setEventAttribute attr="status">failed</setEventAttribute>
         </when>
         <otherwise>
             <setEventAttribute attr="status">success</setEventAttribute>
         </otherwise>
     </choose>
+
+    <!-- Explicit DryRun request takes precedence over the generic status -->
+    <when test="exist _dryRun">
+        <when test="$_dryRun = 'true'">
+            <setEventAttribute attr="status">dry-run</setEventAttribute>
+        </when>
+    </when>
+
+    <!-- Normalize _ipProto string to UINT16 IANA number (ignore -1) -->
+    <when test="exist _ipProto">
+        <switch>
+            <case>
+                <collectFieldsByRegex src="$_ipProto">
+                    <regex><![CDATA[^<ipProto:gPatInt>$]]></regex>
+                </collectFieldsByRegex>
+            </case>
+            <default>
+                <setEventAttribute attr="_ipProtoUpper">toUpper($_ipProto)</setEventAttribute>
+                <choose>
+                    <when test="$_ipProtoUpper = 'TCP'">
+                        <setEventAttribute attr="ipProto">6</setEventAttribute>
+                    </when>
+                    <when test="$_ipProtoUpper = 'UDP'">
+                        <setEventAttribute attr="ipProto">17</setEventAttribute>
+                    </when>
+                    <when test="$_ipProtoUpper = 'ICMP'">
+                        <setEventAttribute attr="ipProto">1</setEventAttribute>
+                    </when>
+                </choose>
+            </default>
+        </switch>
+    </when>
 
     <!-- ECS Cluster and Task normalization -->
     <when test="exist cluster">
@@ -434,6 +485,20 @@
                     </switch>
                 </when>
             </choose>
+        </when>
+        <when test="$_eventName IN 'AuthorizeSecurityGroupIngress,ModifySecurityGroupRules'">
+            <choose>
+                <when test="matches($_body, '0\.0\.0\.0/0')">
+                    <setEventAttribute attr="details">0.0.0.0/0</setEventAttribute>
+                </when>
+                <when test="matches($_body, '::/0')">
+                    <setEventAttribute attr="details">::/0</setEventAttribute>
+                </when>
+            </choose>
+            <when test="matches($_body, '(?:ipProtocol|IpProtocol)\W+-1\b')">
+                <setEventAttribute attr="srcIpPort">0</setEventAttribute>
+                <setEventAttribute attr="destIpPort">65535</setEventAttribute>
+            </when>
         </when>
         <when test="matches($eventType, 'AWS-CloudTrail-S3')">
             <when test="exist _objectType">

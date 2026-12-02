@@ -1,8 +1,13 @@
 <eventFormatRecognizer><![CDATA[AWS_S3_LOG_GUARDDUTY]]></eventFormatRecognizer>
 <parsingInstructions>
-    <collectFieldsByRegex src="$_rawmsg">
-        <regex><![CDATA[AWS_S3_LOG_GUARDDUTY:phCustId=<_custId:gPatInt>,reptDevIpAddr=<reptDevIpAddr:gPatIpAddr>,reptDevName=<reptDevName:gPatStrComma>,msg=<_body:gPatMesgBody>]]></regex>
-    </collectFieldsByRegex>
+    <switch>
+        <case>
+            <collectFieldsByRegex src="$_rawmsg">
+                <regex><![CDATA[AWS_S3_LOG_GUARDDUTY:phCustId=<_custId:gPatInt>,reptDevIpAddr=<reptDevIpAddr:gPatIpAddr>,reptDevName=<reptDevName:gPatStrComma>,msg=<_body:gPatMesgBody>]]></regex>
+            </collectFieldsByRegex>
+        </case>
+        <default/>
+    </switch>
     <setEventAttribute attr="eventType">AWSS3-GUARDDUTY</setEventAttribute>
 
     <collectAndSetAttrByJSON src="$_body">
@@ -53,6 +58,7 @@
         <!-- EKS / Kubernetes / ECS / Container (Aligned with CloudTrail) -->
         <attrKeyMap attr="cluster" key="resource.eksClusterDetails.name"/>
         <attrKeyMap attr="_eksClusterArn" key="resource.eksClusterDetails.arn"/>
+        <attrKeyMap attr="vpcId" key="resource.eksClusterDetails.vpcId"/>
         <attrKeyMap attr="_k8sUserName" key="resource.kubernetesDetails.kubernetesUserDetails.username"/>
         <attrKeyMap attr="cluster" key="resource.ecsClusterDetails.name"/>
         <attrKeyMap attr="_ecsClusterArn" key="resource.ecsClusterDetails.arn"/>
@@ -87,6 +93,7 @@
 
     <!-- EventType Normalization -->
     <when test="exist _findingType">
+        <setEventAttribute attr="type">$_findingType</setEventAttribute>
         <setEventAttribute attr="eventType">combineMsgId("AWS_GUARDDUTY-", $_findingType)</setEventAttribute>
     </when>
 
@@ -101,6 +108,7 @@
         <when test="exist _rdsUser">
             <setEventAttribute attr="user">$_rdsUser</setEventAttribute>
         </when>
+        <otherwise/>
     </choose>
 
     <!-- Identity Fallback (Aligned with CloudTrail: identity) -->
@@ -112,6 +120,7 @@
         <when test="exist principal">
             <setEventAttribute attr="identity">$principal</setEventAttribute>
         </when>
+        <otherwise/>
     </choose>
 
     <!-- Resource Name Normalization (Aligned with CloudTrail: resourceName) -->
@@ -146,6 +155,7 @@
         <when test="exist _findingArn">
             <setEventAttribute attr="resourceName">$_findingArn</setEventAttribute>
         </when>
+        <otherwise/>
     </choose>
 
     <!-- Destination Name & Action Fallbacks -->
@@ -175,6 +185,7 @@
         <when test="exist _k8sRemoteIp">
             <setEventAttribute attr="_srcIpAddr">$_k8sRemoteIp</setEventAttribute>
         </when>
+        <otherwise/>
     </choose>
     <when test="exist _srcIpAddr">
         <switch>
@@ -230,37 +241,60 @@
                     <when test="$_ipProto = 'ICMP'">
                         <setEventAttribute attr="ipProto">1</setEventAttribute>
                     </when>
+                    <otherwise/>
                 </choose>
             </default>
         </switch>
     </when>
 
-    <!-- Timestamp Normalization with Timezone (Mandatory deviceTime) -->
+    <!-- Timestamp Normalization with Timezone (Mandatory eventTime & deviceTime) -->
     <when test="exist _firstSeenTime">
-        <collectFieldsByRegex src="$_firstSeenTime">
-            <regex><![CDATA[<_year:gPatYear>-<_mon:gPatMonNum>-<_day:gPatDay>T<_time:gPatTime>(?:\.\d+)?<_tz:gPatTimeZone>]]></regex>
-        </collectFieldsByRegex>
-        <setEventAttribute attr="firstSeenTime">toDateTime($_mon, $_day, $_year, $_time, $_tz)</setEventAttribute>
+        <switch>
+            <case>
+                <collectFieldsByRegex src="$_firstSeenTime">
+                    <regex><![CDATA[<_year:gPatYear>-<_mon:gPatMonNum>-<_day:gPatDay>T<_time:gPatTime>(?:\.\d+)?<_tz:gPatTimeZone>]]></regex>
+                </collectFieldsByRegex>
+                <setEventAttribute attr="firstSeenTime">toDateTime($_mon, $_day, $_year, $_time, $_tz)</setEventAttribute>
+            </case>
+            <default/>
+        </switch>
     </when>
     <when test="exist _lastSeenTime">
-        <collectFieldsByRegex src="$_lastSeenTime">
-            <regex><![CDATA[<_year:gPatYear>-<_mon:gPatMonNum>-<_day:gPatDay>T<_time:gPatTime>(?:\.\d+)?<_tz:gPatTimeZone>]]></regex>
-        </collectFieldsByRegex>
-        <setEventAttribute attr="lastSeenTime">toDateTime($_mon, $_day, $_year, $_time, $_tz)</setEventAttribute>
+        <switch>
+            <case>
+                <collectFieldsByRegex src="$_lastSeenTime">
+                    <regex><![CDATA[<_year:gPatYear>-<_mon:gPatMonNum>-<_day:gPatDay>T<_time:gPatTime>(?:\.\d+)?<_tz:gPatTimeZone>]]></regex>
+                </collectFieldsByRegex>
+                <setEventAttribute attr="lastSeenTime">toDateTime($_mon, $_day, $_year, $_time, $_tz)</setEventAttribute>
+            </case>
+            <default/>
+        </switch>
     </when>
     <when test="exist _updateTime">
-        <collectFieldsByRegex src="$_updateTime">
-            <regex><![CDATA[<_year:gPatYear>-<_mon:gPatMonNum>-<_day:gPatDay>T<_time:gPatTime>(?:\.\d+)?<_tz:gPatTimeZone>]]></regex>
-        </collectFieldsByRegex>
-        <setEventAttribute attr="updateTime">toDateTime($_mon, $_day, $_year, $_time, $_tz)</setEventAttribute>
-        <setEventAttribute attr="deviceTime">$updateTime</setEventAttribute>
+        <switch>
+            <case>
+                <collectFieldsByRegex src="$_updateTime">
+                    <regex><![CDATA[<_year:gPatYear>-<_mon:gPatMonNum>-<_day:gPatDay>T<_time:gPatTime>(?:\.\d+)?<_tz:gPatTimeZone>]]></regex>
+                </collectFieldsByRegex>
+                <setEventAttribute attr="updateTime">toDateTime($_mon, $_day, $_year, $_time, $_tz)</setEventAttribute>
+                <setEventAttribute attr="eventTime">$updateTime</setEventAttribute>
+                <setEventAttribute attr="deviceTime">$eventTime</setEventAttribute>
+            </case>
+            <default/>
+        </switch>
     </when>
     <when test="not_exist deviceTime">
         <when test="exist _createdAt">
-            <collectFieldsByRegex src="$_createdAt">
-                <regex><![CDATA[<_year:gPatYear>-<_mon:gPatMonNum>-<_day:gPatDay>T<_time:gPatTime>(?:\.\d+)?<_tz:gPatTimeZone>]]></regex>
-            </collectFieldsByRegex>
-            <setEventAttribute attr="deviceTime">toDateTime($_mon, $_day, $_year, $_time, $_tz)</setEventAttribute>
+            <switch>
+                <case>
+                    <collectFieldsByRegex src="$_createdAt">
+                        <regex><![CDATA[<_year:gPatYear>-<_mon:gPatMonNum>-<_day:gPatDay>T<_time:gPatTime>(?:\.\d+)?<_tz:gPatTimeZone>]]></regex>
+                    </collectFieldsByRegex>
+                    <setEventAttribute attr="eventTime">toDateTime($_mon, $_day, $_year, $_time, $_tz)</setEventAttribute>
+                    <setEventAttribute attr="deviceTime">$eventTime</setEventAttribute>
+                </case>
+                <default/>
+            </switch>
         </when>
     </when>
 </parsingInstructions>
