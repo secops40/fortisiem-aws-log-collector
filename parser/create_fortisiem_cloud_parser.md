@@ -29,6 +29,8 @@ Generate production-ready FortiSIEM custom XML event parsers for public cloud lo
   - `<patternDefinitions>` (only if custom patterns are actually referenced)
   - `<parsingInstructions>`
 - **Strict XML Tag Matching (ZERO TOLERANCE)**: Every `<setEventAttribute ...>` tag MUST close with `</setEventAttribute>`. **NEVER** write `</setAttribute>` — FortiSIEM immediately rejects it with `Opening and ending tag mismatch`.
+- **No Nested `<when>` Inside `<case>` (ZERO TOLERANCE)**: NEVER place a `<when>` inside a `<case>` block. FortiSIEM Web UI Validate rejects this structure with `parsing error: setEventAttribute;`. Move conditional logic outside the `<case>` and use a flat `<choose>...<otherwise/></choose>` structure instead.
+- **No Unescaped Double Quotes in Double-Quoted XML Attribute Values (ZERO TOLERANCE)**: NEVER include a literal unescaped `"` inside a double-quoted XML attribute value. For regex patterns requiring a literal double quote, use the hexadecimal escape `\x22`. For example, replace the regex character class in `replaceStringByRegex(..., "[\[\]"]", "")` with `replaceStringByRegex(..., "[\[\]\x22]", "")`.
 
 ### 2. Header + JSON Body Extraction
 
@@ -142,6 +144,8 @@ Always inspect the sample log or existing parser first to match the exact collec
 2. **Draft XML Parser**: Build `<eventFormatRecognizer>`, `<patternDefinitions>`, and `<parsingInstructions>` following the rules above.
 3. **Self-Verify Before Output**:
    - Confirm zero occurrences of `</setAttribute>` — every `<setEventAttribute>` must close with `</setEventAttribute>`.
+   - Confirm no `<when>` is nested inside any `<case>`; use flat `<choose>...<otherwise/></choose>` conditionals outside `<case>` blocks.
+   - Confirm double-quoted XML attribute values contain no unescaped literal double quotes; use `\x22` for literal double quotes in regex patterns.
    - Confirm every `<collectFieldsByRegex>` is wrapped in `<switch><case>...</case><default/></switch>`.
    - Confirm every `<choose>` ends with `<otherwise/>` and every `$var = '...'` or `$var IN '...'` comparison is guarded by `exist var`.
    - Confirm every intermediate or non-standard variable used in `exist`, `test`, or `combineMsgId` starts with `_`.

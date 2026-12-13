@@ -41,6 +41,7 @@ Every `<Report>` block **MUST** include:
 - `<OrderByClause><AttrList>COUNT(*) DESC</AttrList></OrderByClause>` (Include even on single-value `Gauge` widgets).
 - `<ReportInterval><Low>1795751104</Low><High>1795754703</High></ReportInterval>`
 - `<SyncOrgs/>`, `<TrendInterval>auto</TrendInterval>`, and `<TimeZone/>`.
+- **Mandatory `<GroupByAttr>` in Every `<SubPattern>` (NEVER OMIT)**: Every `<SubPattern>` MUST include `<GroupByAttr>`, including single-value `Gauge` widgets. Omitting this tag can trigger silent import validation failure in some FortiSIEM versions.
 
 ### 3. Query & Attribute Safety (Prevent Validator Rejection)
 - **NO `COUNT(DISTINCT ...)`**: Never use `COUNT(DISTINCT attr)` in `<SelectClause>`. Use standard `COUNT(*) "Count"` or `SUM(...)`.
@@ -49,6 +50,7 @@ Every `<Report>` block **MUST** include:
   - **AVOID** unregistered custom attributes like `domainEntropy` in `<SingleEvtConstr>`.
   - **AVOID** Threat Intelligence groups (`Group@PH_SYS_MALWARE_DOMAIN`) or GeoIP filters unless the user confirms they are enabled in their environment.
 - **Strict XML Entity Escaping**: Always escape `&` as `&amp;`, `<` as `&lt;`, and `>` as `&gt;` inside `<name>`, `<Description>`, and `<SingleEvtConstr>`.
+- **NO Ampersands in Widget or Report Names (PRIORITY)**: In Widget and Report `<name>` / `<Name>` values, always replace `&` (including `&amp;`) with `and`. This rule overrides the ampersand-escaping rule above for these name fields only; all other XML entity escaping requirements remain unchanged.
 - **Sankey Chart Constraints**: When `<dataParam>` uses `"display":"Sankey"`, `<GroupByAttr>` and `<SelectClause>` must contain **exactly 2 dimension fields + 1 metric** (`field1,field2,COUNT(*) "Count"`).
 
 ---

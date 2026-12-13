@@ -469,6 +469,26 @@ class VisibilityExtender:
                 LOG.exception("Failed to extend SQS visibility timeout")
 
 
+# Optional staging directory for in-progress files (config key "temp_dir").
+# Must be on the SAME filesystem as every output_dir so os.replace stays an
+# atomic rename, and should be outside any directory FortiSIEM scans.
+TEMP_DIR: Optional[str] = None
+
+
+def _make_tmp_file(final_path: Path) -> str:
+    """Create an empty hidden temp file for final_path and return its name.
+
+    Uses TEMP_DIR when configured, otherwise the destination directory.
+    """
+    tmp_dir = Path(TEMP_DIR) if TEMP_DIR else final_path.parent
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(
+        prefix=f".{final_path.name}.", suffix=".tmp", dir=str(tmp_dir)
+    )
+    os.close(fd)
+    return name
+
+
 def download_s3_object(
     s3_client,
     bucket: str,
@@ -478,12 +498,7 @@ def download_s3_object(
 ) -> None:
     """Download the original S3 object to raw_path using an atomic rename."""
     raw_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{raw_path.name}.",
-        suffix=".tmp",
-        dir=str(raw_path.parent),
-    )
-    os.close(tmp_fd)
+    tmp_name = _make_tmp_file(raw_path)
 
     get_args = {"Bucket": bucket, "Key": key}
     if version_id:
@@ -522,12 +537,7 @@ def download_s3_object_gz(
     Content is never modified. Uses an atomic rename.
     """
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{output_path.name}.",
-        suffix=".tmp",
-        dir=str(output_path.parent),
-    )
-    os.close(tmp_fd)
+    tmp_name = _make_tmp_file(output_path)
 
     get_args = {"Bucket": bucket, "Key": key}
     if version_id:
@@ -627,12 +637,7 @@ def write_transformed_gzip(
 ) -> None:
     """Write prefixed source lines to output_path as gzip using atomic rename."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{output_path.name}.",
-        suffix=".tmp",
-        dir=str(output_path.parent),
-    )
-    os.close(tmp_fd)
+    tmp_name = _make_tmp_file(output_path)
 
     try:
         with open(tmp_name, "wb") as raw_out:
@@ -855,12 +860,7 @@ def write_securityhub_gzip(
 ) -> int:
     """Extract Security Hub findings and write one finding per gzip line."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{output_path.name}.",
-        suffix=".tmp",
-        dir=str(output_path.parent),
-    )
-    os.close(tmp_fd)
+    tmp_name = _make_tmp_file(output_path)
 
     finding_count = 0
     try:
@@ -1364,6 +1364,11 @@ def main() -> int:
         if args.check_config:
             LOG.info("Configuration OK: %s", args.config)
             return 0
+
+        global TEMP_DIR
+        TEMP_DIR = cfg.get("temp_dir") or None
+        if TEMP_DIR:
+            LOG.info("Using temp_dir=%s (must share a filesystem with output_dir)", TEMP_DIR)
 
         init_db(cfg.get("state_db", DEFAULT_STATE_DB))
 

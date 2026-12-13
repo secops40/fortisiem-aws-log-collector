@@ -2,6 +2,7 @@
   "log_level": "INFO",
   "raw_dir": "/usr/local/fortisiem-aws-log-collector/logs/raw",
   "output_dir": "/usr/local/fortisiem-aws-log-collector/logs/processed",
+  # "temp_dir": "/opt/temp/temp",
   "state_db": "/usr/local/fortisiem-aws-log-collector/logs/state.db",
   "write_raw_logs": false,
   "preserve_s3_path": false,
